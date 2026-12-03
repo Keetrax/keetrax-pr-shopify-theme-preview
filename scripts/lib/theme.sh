@@ -350,10 +350,7 @@ push_preview_json_files() {
     return 1
   fi
 
-  parsed_json=$(printf '%s' "$push_output" | grep -o '{"theme":{.*}}$' | tail -1 || echo "")
-  if [ -z "$parsed_json" ]; then
-    parsed_json=$(printf '%s' "$push_output" | grep -o '{"theme":{.*}}' | tail -1 || echo "")
-  fi
+  parsed_json=$(extract_push_json "$push_output")
 
   if [ -n "$parsed_json" ]; then
     error_count=$(echo "$parsed_json" | extract_json_value "" "error_count")
@@ -436,10 +433,7 @@ upload_theme() {
   LAST_UPLOAD_OUTPUT="$OUTPUT"
   
   # Try to parse JSON response
-  parsed_json=$(printf '%s' "$OUTPUT" | grep -o '{"theme":{.*}}$' | tail -1 || echo "")
-  if [ -z "$parsed_json" ]; then
-    parsed_json=$(printf '%s' "$OUTPUT" | grep -o '{"theme":{.*}}' | tail -1 || echo "")
-  fi
+  parsed_json=$(extract_push_json "$OUTPUT")
 
   if [ $status -eq 0 ]; then
     if [ -n "$parsed_json" ]; then
@@ -542,11 +536,7 @@ create_theme_with_retry() {
 
       # Extract JSON from the output
       local parsed_json
-      parsed_json=$(printf '%s' "$OUTPUT" | grep -o '{"theme":{.*}}$' | tail -1 || echo "")
-      
-      if [ -z "$parsed_json" ]; then
-        parsed_json=$(printf '%s' "$OUTPUT" | grep -o '{"theme":{.*}}' | tail -1 || echo "")
-      fi
+      parsed_json=$(extract_push_json "$OUTPUT")
       
       if [ -n "$parsed_json" ]; then
         echo "✅ Found JSON response from Shopify CLI"

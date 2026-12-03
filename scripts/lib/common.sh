@@ -61,7 +61,47 @@ parse_json() {
   " 2>/dev/null || echo "$default_value"
 }
 
-# Helper function: Safe JSON extraction with specific queries
+# Helper function: extract the theme push result from Shopify CLI output.
+# Handles both formats:
+#   - legacy single-line JSON: {"theme":{"id":...,"errors":{...}}}
+#   - Shopify CLI 5.x: NDJSON progress lines followed by pretty-printed
+#     {"status":"success|partial","changed":...,"theme":{...},"issues":[...]}
+# Prints the last top-level JSON object that has a "theme" key, compacted to
+# one line, or nothing when none is found.
+extract_push_json() {
+  local output="$1"
+  printf '%s' "$output" | node -e '
+    const text = require("fs").readFileSync(0, "utf8").replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+    let found = null;
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] !== "{") continue;
+      let depth = 0, inStr = false, esc = false, end = -1;
+      for (let j = i; j < text.length; j++) {
+        const c = text[j];
+        if (inStr) {
+          if (esc) esc = false;
+          else if (c === "\\") esc = true;
+          else if (c === "\"") inStr = false;
+          continue;
+        }
+        if (c === "\"") inStr = true;
+        else if (c === "{") depth++;
+        else if (c === "}" && --depth === 0) { end = j; break; }
+      }
+      if (end < 0) continue;
+      try {
+        const obj = JSON.parse(text.slice(i, end + 1));
+        if (obj && typeof obj === "object" && obj.theme && typeof obj.theme === "object") found = obj;
+        i = end;
+      } catch (e) { /* not JSON at this brace; keep scanning */ }
+    }
+    if (found) console.log(JSON.stringify(found));
+  ' 2>/dev/null || true
+}
+
+# Helper function: Safe JSON extraction with specific queries.
+# Errors come from legacy theme.errors ({file: [messages]}) and from
+# CLI 5.x issues ([{filePath, message}]).
 extract_json_value() {
   local json_input="$1"
   local extraction_type="$2"
@@ -71,23 +111,36 @@ extract_json_value() {
     json_input=$(cat)
   fi
   
-  case "$extraction_type" in
-    "theme_id")
-      echo "$json_input" | node -e "try{const o=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log((o.theme?.id)||'');}catch(e){console.log('');}"
-      ;;
-    "error_count")
-      echo "$json_input" | node -e "try{const o=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log((o.theme?.errors)?Object.keys(o.theme.errors).length:0);}catch(e){console.log('0');}"
-      ;;
-    "warning")
-      echo "$json_input" | node -e "try{const o=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(o.theme?.warning||'');}catch(e){console.log('');}"
-      ;;
-    "format_errors")
-      echo "$json_input" | node -e "try{const o=JSON.parse(require('fs').readFileSync(0,'utf8'));const e=o.theme?.errors||{};const l=Object.entries(e).map(([k,v])=>'• '+k+': '+(Array.isArray(v)?v.join(', '):v));console.log(l.join('\\n'));}catch(e){console.log('');}"
-      ;;
-    *)
-      echo ""
-      ;;
-  esac
+  printf '%s' "$json_input" | EXTRACTION_TYPE="$extraction_type" node -e '
+    const type = process.env.EXTRACTION_TYPE;
+    const defaults = { theme_id: "", error_count: "0", warning: "", format_errors: "" };
+    let o;
+    try { o = JSON.parse(require("fs").readFileSync(0, "utf8")); }
+    catch (e) { console.log(defaults[type] ?? ""); process.exit(0); }
+    const shortPath = (p) => {
+      const m = String(p).match(/(?:^|\/)((?:assets|blocks|config|layout|locales|sections|snippets|templates)\/.+)$/);
+      return m ? m[1] : String(p);
+    };
+    const errors = [];
+    for (const [file, msgs] of Object.entries(o.theme?.errors || {})) {
+      errors.push("• " + file + ": " + (Array.isArray(msgs) ? msgs.join(", ") : msgs));
+    }
+    for (const issue of Array.isArray(o.issues) ? o.issues : []) {
+      errors.push("• " + shortPath(issue.filePath || "unknown file") + ": " + (issue.message || ""));
+    }
+    switch (type) {
+      case "theme_id": console.log(o.theme?.id || ""); break;
+      case "error_count": console.log(errors.length); break;
+      case "warning": console.log(o.theme?.warning || o.warning || ""); break;
+      case "format_errors": console.log(errors.join("\n")); break;
+      default: console.log("");
+    }
+  ' 2>/dev/null || {
+    case "$extraction_type" in
+      error_count) echo "0" ;;
+      *) echo "" ;;
+    esac
+  }
 }
 
 # Helper function: extract the most recent theme marker from PR comments
