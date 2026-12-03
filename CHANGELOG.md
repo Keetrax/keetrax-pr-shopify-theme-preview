@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.5] - 2026-12-03
+
+### Fixed
+- Theme previews were reported as failed even when Shopify created them. Shopify CLI 5.x prints progress lines and multi-line JSON (`status`, `theme`, `issues`) for `theme push --json`, which the single-line `{"theme":...}` matcher could not find. Push output is now parsed by a brace-aware extractor that accepts both formats, and CLI 5.x `issues` count as theme errors.
+
 ## [1.1.4] - 2026-01-06
 
 ### Added
@@ -37,11 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Minimal permission scope requirements
 - Protected against malicious inputs
 - Support for fork protection in workflows
-
-## [1.1.4] - 2026-12-03
-
-### Fixed
-- Theme previews were reported as failed even when Shopify created them. Shopify CLI 5.x prints progress lines and multi-line JSON (`status`, `theme`, `issues`) for `theme push --json`, which the single-line `{"theme":...}` matcher could not find. Push output is now parsed by a brace-aware extractor that accepts both formats, and CLI 5.x `issues` count as theme errors.
 
 ## [1.1.3] - 2025-09-22
 
